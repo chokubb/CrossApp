@@ -4,7 +4,9 @@ using Core.Storage;
 
 public static class StoreFactory
 {
-    public static IOrderStore Create(string[] args)
+    public static IOrderStore Create(
+        string[] args,
+        string dataFilePath)
     {
         bool useFile = args.Contains("--file");
         bool useCache = args.Contains("--cache");
@@ -13,11 +15,7 @@ public static class StoreFactory
 
         if (useFile)
         {
-            string path = Path.Combine(
-                "data",
-                "orders-lab05.json");
-
-            store = new FileOrderStore(path);
+            store = new FileOrderStore(dataFilePath);
         }
         else
         {

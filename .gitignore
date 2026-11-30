@@ -482,3 +482,6 @@ $RECYCLE.BIN/
 *.swp
 
 data/orders-lab05.json
+
+# Runtime-generated application data
+/data/

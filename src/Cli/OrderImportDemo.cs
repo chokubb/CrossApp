@@ -16,11 +16,13 @@ public static class OrderImportDemo
             "=== Лабораторна №8: async/await та імпорт ===");
 
         string goodPath = Path.Combine(
-            "data",
+            AppContext.BaseDirectory,
+            "samples",
             "lab08-order-lines.json");
 
         string badPath = Path.Combine(
-            "data",
+            AppContext.BaseDirectory,
+            "samples",
             "lab08-order-lines-bad.json");
 
         string path = command == "import-bad"
