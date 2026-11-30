@@ -1,0 +1,88 @@
+
+@host = http://localhost:5080
+@id = O-975bdcd2c384466a95e3a7c7eb7f453d
+
+### Перевірка сервера
+GET {{host}}/health
+
+### Отримати замовлення
+GET {{host}}/api/orders
+
+### Додаткове №1: пагінація
+GET {{host}}/api/orders?page=1&pageSize=5
+
+### Пошук за клієнтом
+GET {{host}}/api/orders?search=C-002
+
+### Створити замовлення
+POST {{host}}/api/orders
+Content-Type: application/json
+
+{
+  "customerId": "C-API-001",
+  "createdAt": "2026-11-30T12:00:00Z",
+  "lines": [
+    {
+      "productId": "P-101",
+      "name": "Keyboard",
+      "price": 120,
+      "quantity": 1
+    }
+  ]
+}
+
+### Отримати створене замовлення
+GET {{host}}/api/orders/{{id}}
+
+### Замінити замовлення
+PUT {{host}}/api/orders/{{id}}
+Content-Type: application/json
+
+{
+  "customerId": "C-API-001",
+  "createdAt": "2026-11-30T12:00:00Z",
+  "lines": [
+    {
+      "productId": "P-103",
+      "name": "USB-C Cable",
+      "price": 35,
+      "quantity": 3
+    }
+  ]
+}
+
+### Перевірка валідації
+POST {{host}}/api/orders
+Content-Type: application/json
+
+{
+  "customerId": "",
+  "createdAt": null,
+  "lines": []
+}
+
+### Додаткове №3: конфлікт стану
+PUT {{host}}/api/orders/O-SEED-003
+Content-Type: application/json
+
+{
+  "customerId": "C-API-001",
+  "createdAt": "2026-11-30T12:00:00Z",
+  "lines": [
+    {
+      "productId": "P-103",
+      "name": "Cable",
+      "price": 35,
+      "quantity": 1
+    }
+  ]
+}
+
+### Отримати суму
+GET {{host}}/api/orders/{{id}}/total
+
+### Видалити замовлення
+DELETE {{host}}/api/orders/{{id}}
+
+### Після видалення: очікуємо 404
+GET {{host}}/api/orders/{{id}}

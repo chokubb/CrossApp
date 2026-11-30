@@ -343,3 +343,76 @@ LINQ-звіти з лабораторної №7 залишаються дост
 ## Репозиторій
 
 https://github.com/chokubb/CrossApp
+
+
+## Лабораторна робота 10 — Minimal API
+
+Створено HTTP API для предметної області «Замовлення».
+
+Використано ASP.NET Core Minimal API, OpenAPI, Scalar,
+DTO, FluentValidation, EndpointFilter і DI.
+
+### Запуск
+
+```powershell
+dotnet run --project src/Api -f net10.0 --urls http://localhost:5080
+```
+
+Scalar UI: http://localhost:5080/scalar/v1
+
+OpenAPI: http://localhost:5080/openapi/v1.json
+
+### Маршрути
+
+| Метод | Шлях | Призначення |
+|---|---|---|
+| GET | /api/orders | Список із пагінацією |
+| GET | /api/orders/{id} | Замовлення за ID |
+| POST | /api/orders | Створення |
+| PUT | /api/orders/{id} | Повна заміна чернетки |
+| DELETE | /api/orders/{id} | Видалення |
+| GET | /api/orders/{id}/total | Загальна сума |
+
+### Приклади curl
+
+```powershell
+curl.exe -i http://localhost:5080/health
+curl.exe -i http://localhost:5080/api/orders
+curl.exe -i "http://localhost:5080/api/orders?page=1&pageSize=5"
+curl.exe -i http://localhost:5080/api/orders/O-SEED-001
+```
+
+Для POST використовується JSON із customerId, createdAt
+та непорожнім масивом lines.
+
+POST повертає 201 Created із Location.
+GET неіснуючого замовлення повертає 404.
+PUT з неправильними даними повертає 400.
+PUT підтвердженого замовлення повертає 409.
+DELETE успішно видаленого замовлення повертає 204.
+
+### Dependency Injection
+
+InMemoryOrderStore зареєстровано як Singleton.
+
+Це один екземпляр сховища протягом роботи сервера.
+Доступ до словника синхронізовано через lock.
+
+API працює через IAsyncOrderStore і CancellationToken.
+
+### Додаткові завдання
+
+1. Пагінація і пошук у GET /api/orders.
+2. FluentValidation через EndpointFilter.
+3. DomainException відображається як 409 Conflict.
+4. Інтеграційні тести через WebApplicationFactory.
+
+### Тести
+
+```powershell
+dotnet build
+dotnet test
+```
+
+CLI та Core залишаються окремими проєктами.
+Сервер Api використовує Core через ProjectReference.

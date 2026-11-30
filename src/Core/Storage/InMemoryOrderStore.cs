@@ -3,11 +3,16 @@ using Core.Domain;
 
 namespace Core.Storage;
 
-public sealed class InMemoryOrderStore : IOrderStore
+public sealed class InMemoryOrderStore :
+    IOrderStore,
+    IAsyncOrderStore
 {
+    private readonly object _sync = new();
+
     private readonly Dictionary<string, Order> _orders;
 
-    public InMemoryOrderStore(IEnumerable<Order>? seed = null)
+    public InMemoryOrderStore(
+        IEnumerable<Order>? seed = null)
     {
         _orders = (seed ?? [])
             .ToDictionary(
@@ -17,42 +22,100 @@ public sealed class InMemoryOrderStore : IOrderStore
 
     public IReadOnlyList<Order> List()
     {
-        return _orders.Values.ToList().AsReadOnly();
+        lock (_sync)
+        {
+            return _orders.Values
+                .ToList()
+                .AsReadOnly();
+        }
     }
 
     public Order? GetById(string id)
     {
-        return _orders.GetValueOrDefault(id);
+        lock (_sync)
+        {
+            return _orders.GetValueOrDefault(id);
+        }
     }
 
     public void Add(Order order)
     {
         ArgumentNullException.ThrowIfNull(order);
 
-        if (_orders.ContainsKey(order.Id))
+        lock (_sync)
         {
-            throw new InvalidOperationException(
-                $"Замовлення з id={order.Id} уже існує.");
-        }
+            if (_orders.ContainsKey(order.Id))
+            {
+                throw new InvalidOperationException(
+                    $"Замовлення {order.Id} уже існує.");
+            }
 
-        _orders.Add(order.Id, order);
+            _orders.Add(order.Id, order);
+        }
     }
 
     public void Update(Order order)
     {
         ArgumentNullException.ThrowIfNull(order);
 
-        if (!_orders.ContainsKey(order.Id))
+        lock (_sync)
         {
-            throw new InvalidOperationException(
-                $"Неможливо оновити замовлення: id={order.Id} не знайдено.");
-        }
+            if (!_orders.ContainsKey(order.Id))
+            {
+                throw new InvalidOperationException(
+                    $"Замовлення {order.Id} не знайдено.");
+            }
 
-        _orders[order.Id] = order;
+            _orders[order.Id] = order;
+        }
     }
 
     public bool Remove(string id)
     {
-        return _orders.Remove(id);
+        lock (_sync)
+        {
+            return _orders.Remove(id);
+        }
+    }
+
+    public Task<IReadOnlyList<Order>> ListAsync(
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Task.FromResult(List());
+    }
+
+    public Task<Order?> GetByIdAsync(
+        string id,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Task.FromResult(GetById(id));
+    }
+
+    public Task AddAsync(
+        Order order,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        Add(order);
+        return Task.CompletedTask;
+    }
+
+    public Task UpdateAsync(
+        Order order,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        Update(order);
+        return Task.CompletedTask;
+    }
+
+    public Task<bool> RemoveAsync(
+        string id,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Task.FromResult(Remove(id));
     }
 }
