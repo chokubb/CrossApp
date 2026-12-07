@@ -416,3 +416,48 @@ dotnet test
 
 CLI та Core залишаються окремими проєктами.
 Сервер Api використовує Core через ProjectReference.
+
+
+## Лабораторна №11 — EF Core + SQLite
+
+API використовує постійне сховище SQLite через
+Infrastructure.EfOrderStore та IAsyncOrderStore.
+
+Структура залежностей:
+Api → Infrastructure → Core.
+
+Сутності зберігання:
+- OrderRow — таблиця Orders;
+- OrderLineRow — таблиця OrderLines.
+
+Зв'язок: OrderRow 1:N OrderLineRow.
+Видалення пов'язаних позицій — Cascade.
+
+Рядок підключення:
+ConnectionStrings:AppDb
+
+База даних:
+data/app.db
+
+### Створення та застосування міграції
+
+dotnet ef migrations add InitialCreate --project src/Infrastructure --startup-project src/Api --output-dir Migrations
+
+dotnet ef database update --project src/Infrastructure --startup-project src/Api
+
+### Запуск
+
+dotnet run --project src/Api -f net10.0 --urls http://localhost:5080
+
+Документація:
+http://localhost:5080/scalar/v1
+
+### Скидання бази
+
+Зупинити API, видалити data/app.db,
+після чого виконати dotnet ef database update.
+
+Файли міграцій зберігаються в Git,
+а локальний файл бази даних ігнорується.
+
+Існуючі маршрути та DTO лабораторної №10 не змінені.

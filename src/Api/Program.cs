@@ -2,56 +2,81 @@ using Api.Contracts;
 using Api.Endpoints;
 using Api.Errors;
 using Api.Validation;
-using Core;
 using Core.Abstractions;
-using Core.Storage;
 using FluentValidation;
+using Infrastructure;
+using Infrastructure.Persistence;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// OpenAPI та стандартні HTTP-помилки.
 builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<DomainExceptionHandler>();
 
-// Сховище для API: один екземпляр на час
-// роботи сервера, із початковими 18 замовленнями.
-builder.Services.AddSingleton<InMemoryOrderStore>(
-    _ => new InMemoryOrderStore(SampleData.Orders()));
+string rawConnectionString =
+    builder.Configuration.GetConnectionString("AppDb")
+    ?? "Data Source=../../data/app.db";
 
-builder.Services.AddSingleton<IAsyncOrderStore>(
-    provider =>
-        provider.GetRequiredService<InMemoryOrderStore>());
+var connectionBuilder =
+    new SqliteConnectionStringBuilder(rawConnectionString);
 
-// Валідація вхідних DTO.
+string databasePath = connectionBuilder.DataSource;
+
+if (!Path.IsPathRooted(databasePath))
+{
+    databasePath = Path.Combine(
+        builder.Environment.ContentRootPath,
+        databasePath);
+}
+
+databasePath = Path.GetFullPath(databasePath);
+
+Directory.CreateDirectory(
+    Path.GetDirectoryName(databasePath)!);
+
+connectionBuilder.DataSource = databasePath;
+
+builder.Services.AddDbContext<AppDbContext>(options =>
+    options.UseSqlite(connectionBuilder.ConnectionString));
+
+builder.Services.AddScoped<
+    IAsyncOrderStore,
+    EfOrderStore>();
+
 builder.Services.AddScoped<
     IValidator<SaveOrderRequest>,
     SaveOrderValidator>();
 
 var app = builder.Build();
 
-// Обробка винятків без показу внутрішнього stack trace.
 app.UseExceptionHandler();
 
-// Документація доступна тільки в Development.
 if (app.Environment.IsDevelopment())
 {
+
+    using (var scope = app.Services.CreateScope())
+    {
+        var db = scope.ServiceProvider
+            .GetRequiredService<AppDbContext>();
+
+        db.Database.Migrate();
+    }
+
     app.MapOpenApi();
     app.MapScalarApiReference();
 }
 
-// Перевірка доступності сервера.
 app.MapGet(
     "/health",
     () => TypedResults.Ok(new { status = "ok" }));
 
-// Реєструємо наші маршрути замовлень.
 app.MapOrders();
 
 app.Run();
 
-// Потрібно для інтеграційних тестів.
 public partial class Program
 {
 }

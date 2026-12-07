@@ -485,3 +485,8 @@ data/orders-lab05.json
 
 # Runtime-generated application data
 /data/
+
+# SQLite runtime data
+*.db
+*.db-shm
+*.db-wal
