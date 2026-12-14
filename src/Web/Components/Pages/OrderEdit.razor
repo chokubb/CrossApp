@@ -1,0 +1,210 @@
+@page "/orders/new"
+@page "/orders/{Id}"
+@rendermode InteractiveServer
+
+@using CrossApp.Contracts
+@using Web.Contracts
+@using Web.Services
+@inject OrdersApiClient Api
+@inject NavigationManager Navigation
+
+<PageTitle>@(isNew ? "Нове замовлення" : "Редагування замовлення")</PageTitle>
+<h1>@(isNew ? "Створення замовлення" : "Редагування замовлення")</h1>
+<p><a href="/orders">← Повернутися до списку</a></p>
+
+@if (loading)
+{
+    <p><em>Завантаження...</em></p>
+}
+else if (notFound)
+{
+    <div class="alert alert-warning">Замовлення не знайдено (404).</div>
+}
+else
+{
+    @if (generalError is not null)
+    {
+        <div class="alert alert-danger">@generalError</div>
+    }
+
+    <EditForm Model="@form" OnValidSubmit="SaveAsync">
+        <DataAnnotationsValidator />
+        <ValidationSummary class="text-danger" />
+
+        <div class="mb-3">
+            <label class="form-label" for="customer">ID клієнта</label>
+            <InputText id="customer" class="form-control" @bind-Value="form.CustomerId" />
+            <ValidationMessage For="@(() => form.CustomerId)" />
+            @foreach (string msg in FieldErrors("CustomerId"))
+            {
+                <div class="text-danger">@msg</div>
+            }
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label" for="createdAt">Дата створення</label>
+            <InputDate id="createdAt" class="form-control" @bind-Value="form.CreatedAt" />
+            <ValidationMessage For="@(() => form.CreatedAt)" />
+            @foreach (string msg in FieldErrors("CreatedAt"))
+            {
+                <div class="text-danger">@msg</div>
+            }
+        </div>
+
+        <div class="d-flex align-items-center justify-content-between mb-2">
+            <h3 class="h5 mb-0">Товарні позиції</h3>
+            <button class="btn btn-sm btn-outline-primary" type="button"
+                    @onclick="AddLine">+ Додати позицію</button>
+        </div>
+
+        @foreach (string msg in FieldErrors("Lines"))
+        {
+            <div class="text-danger mb-2">@msg</div>
+        }
+
+        @for (int i = 0; i < form.Lines.Count; i++)
+        {
+            int index = i;
+            OrderLineFormModel line = form.Lines[index];
+
+            <div class="card mb-3" @key="line">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <strong>Позиція @(index + 1)</strong>
+                        <button type="button" class="btn btn-sm btn-outline-danger"
+                                @onclick="() => RemoveLine(index)">Прибрати</button>
+                    </div>
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label">ID товару</label>
+                            <InputText class="form-control" @bind-Value="line.ProductId" />
+                            @foreach (string msg in FieldErrors($"Lines[{index}].ProductId"))
+                            {
+                                <div class="text-danger">@msg</div>
+                            }
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Назва товару</label>
+                            <InputText class="form-control" @bind-Value="line.Name" />
+                            @foreach (string msg in FieldErrors($"Lines[{index}].Name"))
+                            {
+                                <div class="text-danger">@msg</div>
+                            }
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Ціна</label>
+                            <InputNumber class="form-control" @bind-Value="line.Price" />
+                            @foreach (string msg in FieldErrors($"Lines[{index}].Price"))
+                            {
+                                <div class="text-danger">@msg</div>
+                            }
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Кількість</label>
+                            <InputNumber class="form-control" @bind-Value="line.Quantity" />
+                            @foreach (string msg in FieldErrors($"Lines[{index}].Quantity"))
+                            {
+                                <div class="text-danger">@msg</div>
+                            }
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+
+        <button type="submit" class="btn btn-success me-2" disabled="@saving">
+            @(saving ? "Збереження..." : (isNew ? "Створити" : "Зберегти зміни"))
+        </button>
+        <a class="btn btn-outline-secondary" href="/orders">Скасувати</a>
+    </EditForm>
+
+    <p class="text-muted small mt-3">
+        Перевірка 400: введи однаковий ID товару в двох позиціях.
+        Перевірка 409: спробуй змінити замовлення зі статусом Confirmed.
+    </p>
+}
+
+@code {
+    [Parameter] public string? Id { get; set; }
+
+    private OrderFormModel form = new();
+    private bool loading = true;
+    private bool notFound;
+    private bool saving;
+    private string? generalError;
+    private Dictionary<string, string[]> serverErrors = new(StringComparer.OrdinalIgnoreCase);
+    private bool isNew => string.IsNullOrWhiteSpace(Id);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        loading = true;
+        notFound = false;
+        generalError = null;
+        serverErrors.Clear();
+
+        if (isNew)
+        {
+            form = new OrderFormModel();
+        }
+        else
+        {
+            try
+            {
+                OrderResponse? existing = await Api.FindAsync(Id!);
+                if (existing is null)
+                    notFound = true;
+                else
+                    form = OrderFormModel.FromOrder(existing);
+            }
+            catch (HttpRequestException)
+            {
+                generalError = "API недоступний. Запусти src/Api на порту 5080.";
+            }
+        }
+
+        loading = false;
+    }
+
+    private void AddLine()
+    {
+        if (form.Lines.Count < 100)
+            form.Lines.Add(new OrderLineFormModel());
+        serverErrors.Clear();
+    }
+
+    private void RemoveLine(int index)
+    {
+        if (form.Lines.Count > 1)
+            form.Lines.RemoveAt(index);
+        serverErrors.Clear();
+    }
+
+    private IEnumerable<string> FieldErrors(string name) =>
+        serverErrors.TryGetValue(name, out string[]? messages)
+            ? messages
+            : Array.Empty<string>();
+
+    private async Task SaveAsync()
+    {
+        saving = true;
+        generalError = null;
+        serverErrors.Clear();
+
+        ApiResult result = isNew
+            ? await Api.CreateAsync(form.ToRequest())
+            : await Api.UpdateAsync(Id!, form.ToRequest());
+
+        saving = false;
+
+        if (result.Ok)
+        {
+            Navigation.NavigateTo("/orders");
+            return;
+        }
+
+        generalError = result.Message;
+        serverErrors = result.Errors is null
+            ? new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, string[]>(result.Errors, StringComparer.OrdinalIgnoreCase);
+    }
+}

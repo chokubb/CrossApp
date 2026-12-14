@@ -460,4 +460,50 @@ http://localhost:5080/scalar/v1
 Файли міграцій зберігаються в Git,
 а локальний файл бази даних ігнорується.
 
-Існуючі маршрути та DTO лабораторної №10 не змінені.
+Існуючі маршрути та DTO лабораторної №10 не змінені.## Лабораторна робота №12 — Blazor Web до Orders API
+
+Режим: **Blazor Web App, Interactive Server**. Компоненти C# виконуються
+на сервері Web; оновлення UI доставляються через SignalR. Виклики
+HttpClient йдуть **сервер Web → сервер Api**, тому CORS до цих викликів
+не застосовується, але CORS налаштовано для майбутнього WASM-клієнта.
+
+Архітектура: `Web -> HTTP -> Api -> Infrastructure -> SQLite`.
+Web має посилання лише на спільний `Contracts`, а не на `Infrastructure`
+і не містить рядка підключення до БД. Внутрішню бізнес-логіку зберігає `Core`.
+
+1. Термінал 1: `dotnet run --project src/Api -f net10.0 --urls http://localhost:5080`
+2. Термінал 2: `dotnet run --project src/Web -f net10.0 --urls http://localhost:5090`
+3. Вебклієнт: http://localhost:5090/orders
+4. Документація API: http://localhost:5080/scalar/v1
+
+Конфігурація: `src/Web/appsettings.json` — `Api:BaseUrl`, а
+`src/Api/appsettings.json` — `Cors:WebOrigin`. У `.razor` немає localhost.
+
+Маршрути й HTTP-виклики:
+
+| Сторінка / дія | Маршрут Web | Метод до API | Очікування |
+|---|---|---|---|
+| Список, пошук, сортування | `/orders` | GET `/api/orders?page=...&search=...&sort=...` | 200 |
+| Відкриття редагування | `/orders/{id}` | GET `/api/orders/{id}` | 200 або 404 |
+| Створення | `/orders/new` | POST `/api/orders` | 201 або 400 |
+| Збереження редагування | `/orders/{id}` | PUT `/api/orders/{id}` | 200, 400, 404 або 409 |
+| Видалення з підтвердженням | `/orders` | DELETE `/api/orders/{id}` | 204 або 404 |
+
+Клієнтська валідація: `EditForm`, `DataAnnotationsValidator`,
+`IValidatableObject`; серверна: FluentValidation у Api. Серверні
+ValidationProblemDetails з `errors` показуються біля відповідних полів.
+Для демонстрації 400 можна ввести **однаковий ProductId у двох позиціях**:
+це перевіряє API, а не локальна форма. Для 409 відредагувати Confirmed.
+
+Додаткові завдання:
+1. DELETE із браузерним `confirm()` і локальним оновленням списку.
+2. Пошук і сортування виконуються на API; параметри `search`, `sort`.
+3. `src/Contracts` містить спільні транспортні DTO для Api та Web.
+   Плюс — єдиний контракт, менше дублювання; мінус — клієнт і сервер
+   потрібно узгоджено версіонувати при зміні DTO.
+4. `CancellationTokenSource` скасовує попередній GET, коли користувач
+   оновлює список або залишає сторінку.
+
+Немає прямого доступу Web до БД. CRUD відображається і в Scalar, і в UI.
+Після `dotnet build` виконайте `dotnet test`. Перед комітом перевірте
+`git status` і не додавайте файл `data/app.db` до Git.

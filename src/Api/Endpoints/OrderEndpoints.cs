@@ -2,6 +2,7 @@ using Api.Contracts;
 using Api.Validation;
 using Core.Abstractions;
 using Core.Domain;
+using CrossApp.Contracts;
 using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace Api.Endpoints;
@@ -37,126 +38,86 @@ public static class OrderEndpoints
             .WithName("DeleteOrder");
     }
 
-    // GET /api/orders
-    // Додаткове №1: пагінація і пошук.
-    private static async Task<
-        Results<Ok<OrderPageResponse>, ValidationProblem>>
+    // Пошук та сортування відбуваються на боці API, а не у Blazor.
+    private static async Task<Results<Ok<OrderPageResponse>, ValidationProblem>>
         GetOrders(
             IAsyncOrderStore store,
             CancellationToken ct,
             int page = 1,
             int pageSize = 20,
-            string? search = null)
+            string? search = null,
+            string sort = "newest")
     {
         var errors = new Dictionary<string, string[]>();
 
         if (page < 1)
             errors["page"] = ["Номер сторінки має бути від 1."];
-
         if (pageSize < 1 || pageSize > 100)
             errors["pageSize"] = ["Розмір сторінки: від 1 до 100."];
+        if (sort is not ("newest" or "oldest" or "total_desc" or "total_asc" or "customer"))
+            errors["sort"] = ["Доступні значення: newest, oldest, total_desc, total_asc, customer."];
 
         if (errors.Count > 0)
             return TypedResults.ValidationProblem(errors);
 
-        IReadOnlyList<Order> orders =
-            await store.ListAsync(ct);
-
+        IReadOnlyList<Order> orders = await store.ListAsync(ct);
         IEnumerable<Order> query = orders;
 
         if (!string.IsNullOrWhiteSpace(search))
         {
             query = query.Where(order =>
-                order.Id.Contains(
-                    search,
-                    StringComparison.OrdinalIgnoreCase)
-                ||
-                order.CustomerId.Contains(
-                    search,
-                    StringComparison.OrdinalIgnoreCase)
-                ||
-                order.Lines.Any(line =>
-                    line.Name.Contains(
-                        search,
-                        StringComparison.OrdinalIgnoreCase)));
+                order.Id.Contains(search, StringComparison.OrdinalIgnoreCase)
+                || order.CustomerId.Contains(search, StringComparison.OrdinalIgnoreCase)
+                || order.Lines.Any(line => line.Name.Contains(
+                    search, StringComparison.OrdinalIgnoreCase)));
         }
 
-        List<Order> filtered = query
-            .OrderByDescending(order => order.CreatedAt)
-            .ThenBy(order => order.Id, StringComparer.Ordinal)
-            .ToList();
+        IOrderedEnumerable<Order> sorted = sort switch
+        {
+            "oldest" => query.OrderBy(o => o.CreatedAt).ThenBy(o => o.Id),
+            "total_desc" => query.OrderByDescending(o => o.Total).ThenBy(o => o.Id),
+            "total_asc" => query.OrderBy(o => o.Total).ThenBy(o => o.Id),
+            "customer" => query.OrderBy(o => o.CustomerId).ThenBy(o => o.Id),
+            _ => query.OrderByDescending(o => o.CreatedAt).ThenBy(o => o.Id)
+        };
 
-        int offset = (int)Math.Min(
-            (long)(page - 1) * pageSize,
-            int.MaxValue);
+        List<Order> filtered = sorted.ToList();
+        int offset = (int)Math.Min((long)(page - 1) * pageSize, int.MaxValue);
 
-        List<OrderResponse> items = filtered
-            .Skip(offset)
-            .Take(pageSize)
-            .Select(OrderResponse.FromDomain)
-            .ToList();
+        var items = filtered.Skip(offset).Take(pageSize)
+            .Select(o => o.ToResponse()).ToList();
 
-        return TypedResults.Ok(
-            new OrderPageResponse(
-                items,
-                filtered.Count,
-                page,
-                pageSize));
+        return TypedResults.Ok(new OrderPageResponse(
+            items, filtered.Count, page, pageSize));
     }
 
-    // GET /api/orders/{id}
-    private static async Task<
-        Results<Ok<OrderResponse>, NotFound>>
-        GetOrderById(
-            string id,
-            IAsyncOrderStore store,
-            CancellationToken ct)
+    private static async Task<Results<Ok<OrderResponse>, NotFound>>
+        GetOrderById(string id, IAsyncOrderStore store, CancellationToken ct)
     {
         Order? order = await store.GetByIdAsync(id, ct);
-
         return order is null
             ? TypedResults.NotFound()
-            : TypedResults.Ok(
-                OrderResponse.FromDomain(order));
+            : TypedResults.Ok(order.ToResponse());
     }
 
-    // GET /api/orders/{id}/total
-    private static async Task<
-        Results<Ok<OrderTotalResponse>, NotFound>>
-        GetOrderTotal(
-            string id,
-            IAsyncOrderStore store,
-            CancellationToken ct)
+    private static async Task<Results<Ok<OrderTotalResponse>, NotFound>>
+        GetOrderTotal(string id, IAsyncOrderStore store, CancellationToken ct)
     {
         Order? order = await store.GetByIdAsync(id, ct);
-
         return order is null
             ? TypedResults.NotFound()
-            : TypedResults.Ok(
-                new OrderTotalResponse(
-                    order.Id,
-                    order.Total));
+            : TypedResults.Ok(new OrderTotalResponse(order.Id, order.Total));
     }
 
-    // POST /api/orders
     private static async Task<Created<OrderResponse>>
-        CreateOrder(
-            SaveOrderRequest request,
-            IAsyncOrderStore store,
-            CancellationToken ct)
+        CreateOrder(SaveOrderRequest request, IAsyncOrderStore store, CancellationToken ct)
     {
         Order order = BuildOrder(request);
-
         await store.AddAsync(order, ct);
-
-        return TypedResults.Created(
-            $"/api/orders/{order.Id}",
-            OrderResponse.FromDomain(order));
+        return TypedResults.Created($"/api/orders/{order.Id}", order.ToResponse());
     }
 
-    // PUT /api/orders/{id}
-    private static async Task<
-        Results<Ok<OrderResponse>, NotFound>>
+    private static async Task<Results<Ok<OrderResponse>, NotFound>>
         ReplaceOrder(
             string id,
             SaveOrderRequest request,
@@ -164,7 +125,6 @@ public static class OrderEndpoints
             CancellationToken ct)
     {
         Order? existing = await store.GetByIdAsync(id, ct);
-
         if (existing is null)
             return TypedResults.NotFound();
 
@@ -176,46 +136,26 @@ public static class OrderEndpoints
         }
 
         Order replacement = BuildOrder(request, id);
-
         await store.UpdateAsync(replacement, ct);
-
-        return TypedResults.Ok(
-            OrderResponse.FromDomain(replacement));
+        return TypedResults.Ok(replacement.ToResponse());
     }
 
-    // DELETE /api/orders/{id}
-    private static async Task<
-        Results<NoContent, NotFound>>
-        DeleteOrder(
-            string id,
-            IAsyncOrderStore store,
-            CancellationToken ct)
+    private static async Task<Results<NoContent, NotFound>>
+        DeleteOrder(string id, IAsyncOrderStore store, CancellationToken ct)
     {
         bool removed = await store.RemoveAsync(id, ct);
-
-        return removed
-            ? TypedResults.NoContent()
-            : TypedResults.NotFound();
+        return removed ? TypedResults.NoContent() : TypedResults.NotFound();
     }
 
-    // Створюємо правильний доменний об'єкт
-    // із даних API-запиту.
-    private static Order BuildOrder(
-        SaveOrderRequest request,
-        string? id = null)
+    private static Order BuildOrder(SaveOrderRequest request, string? id = null)
     {
         Order order = Order.Create(
-            request.CustomerId!,
-            id,
-            request.CreatedAt!.Value);
+            request.CustomerId!, id, request.CreatedAt!.Value);
 
         foreach (SaveOrderLineRequest? line in request.Lines!)
         {
             order.AddLine(
-                line!.ProductId!,
-                line.Name!,
-                line.Price,
-                line.Quantity);
+                line!.ProductId!, line.Name!, line.Price, line.Quantity);
         }
 
         return order;
